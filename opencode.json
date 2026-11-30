@@ -11717,10 +11717,20 @@
                     }
                 },
                 "bedrock/global.openai.gpt-6.2-astra": {
-                    "name": "Global OpenAI GPT-6.2 Astra"
+                    "name": "Global OpenAI GPT-6.2 Astra",
+                    "limit": {
+                        "context": 1050000,
+                        "input": 922000,
+                        "output": 128000
+                    }
                 },
                 "bedrock/global.openai.gpt-6.2-sol": {
-                    "name": "Global OpenAI GPT-6.2 Sol"
+                    "name": "Global OpenAI GPT-6.2 Sol",
+                    "limit": {
+                        "context": 1050000,
+                        "input": 922000,
+                        "output": 128000
+                    }
                 },
                 "bedrock/global.anthropic.claude-opus-4-5-20251101-v1:0": {
                     "name": "GLOBAL Anthropic Claude Opus 4.5",

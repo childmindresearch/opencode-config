@@ -246,11 +246,21 @@ _sharedModels: [
     },
     {
         "id": "bedrock/global.openai.gpt-6.2-astra",
+        "limit": {
+            "context": 1050000,
+            "input": 922000,
+            "output": 128000
+        },
         "name": "Global OpenAI GPT-6.2 Astra",
         "provider": "litellm"
     },
     {
         "id": "bedrock/global.openai.gpt-6.2-sol",
+        "limit": {
+            "context": 1050000,
+            "input": 922000,
+            "output": 128000
+        },
         "name": "Global OpenAI GPT-6.2 Sol",
         "provider": "litellm"
     },
