@@ -13,6 +13,11 @@ agents: interactive.Agents & scout.Agents & review.Agents & court.Agents
 
 share: "disabled"
 
+plugins: [{
+	package: "./plugins/batch-read"
+	options: {model: {providerID: _modelDefs.lowEffort.provider, id: _modelDefs.lowEffort.id}}
+}]
+
 policies: [
 	{action: "provider.use", resource: "*", effect: "deny"},
 	{action: "provider.use", resource: "litellm", effect: "allow"},
