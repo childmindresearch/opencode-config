@@ -4,12 +4,11 @@ import (
 	interactive "opencode.local/config/cue/interactive@v0"
 	scout "opencode.local/config/cue/scout@v0"
 	review "opencode.local/config/cue/review@v0"
-	court "opencode.local/config/cue/court@v0"
 )
 
 "$schema": "https://opencode.ai/config.json"
 
-agents: interactive.Agents & scout.Agents & review.Agents & court.Agents
+agents: interactive.Agents & scout.Agents & review.Agents
 
 share: "disabled"
 
@@ -44,20 +43,6 @@ providers: {
 					if model.limit != _|_ {
 						limit: model.limit
 					}
-				}
-			}
-		}
-	}
-	azureapim: {
-		name: "Azure APIM"
-		package: "@ai-sdk/openai"
-		settings: {
-			baseURL: "https://cmi-apim-01.azure-api.net/CMI-APIM/openai"
-		}
-		models: {
-			for _, model in _apim_models {
-				(model.id): {
-					name: model.name
 				}
 			}
 		}

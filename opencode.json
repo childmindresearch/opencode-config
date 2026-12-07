@@ -7345,30 +7345,6 @@
                     }
                 }
             }
-        },
-        "azureapim": {
-            "name": "Azure APIM",
-            "package": "@ai-sdk/openai",
-            "settings": {
-                "baseURL": "https://cmi-apim-01.azure-api.net/CMI-APIM/openai"
-            },
-            "models": {
-                "gpt-5.1": {
-                    "name": "Azure APIM gpt-5.1"
-                },
-                "gpt-5.5": {
-                    "name": "Azure APIM gpt-5.5"
-                },
-                "gpt-5.6-luna": {
-                    "name": "Azure APIM gpt-5.6-luna"
-                },
-                "gpt-6.1-sol": {
-                    "name": "Azure APIM gpt-6.1-sol"
-                },
-                "gpt-6.1-terra": {
-                    "name": "Azure APIM gpt-6.1-terra"
-                }
-            }
         }
     }
 }
