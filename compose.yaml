@@ -26,6 +26,7 @@ services:
 
       # Change the below to the directories OpenCode needs access to.
       - ${HOME}/repositories:${HOME}/repositories
+      - ${HOME}/opencode_mounts/:${HOME}/opencode_mounts/
 
     environment:
       HOME: ${HOME}
