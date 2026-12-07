@@ -1,15 +1,18 @@
+import { relative, resolve } from "node:path";
 import type { Plugin } from "@opencode/plugin";
 import type { ToolContext } from "@opencode/plugin/promise/tool";
 
-type BatchReadInput = { files: string[]; question: string };
+type FileSelector = string | { regex: string };
+type BatchReadInput = { files: FileSelector[]; question: string; maxItems?: number };
 type SourceExcerpt = { path: string; excerpt: string };
 type ModelRef = { providerID: string; id: string };
 
 const toolName = "batch_read";
 const worker = "batch-read-worker";
+const defaultMaxItems = 20;
+const maxAllowedItems = 100;
+const maxRegexCandidates = 10_000;
 const builtIns = new Set([
-  "build",
-  "plan",
   "general",
   "explore",
   "title",
@@ -32,20 +35,33 @@ function isModelRef(value: unknown): value is ModelRef {
   );
 }
 
-function isBatchReadInput(value: unknown): value is BatchReadInput {
+function isFileSelector(value: unknown): value is FileSelector {
+  if (typeof value === "string") return value.trim().length > 0;
   return (
     typeof value === "object" &&
     value !== null &&
+    "regex" in value &&
+    typeof value.regex === "string" &&
+    value.regex.trim().length > 0
+  );
+}
+
+function isBatchReadInput(value: unknown): value is BatchReadInput {
+  if (typeof value !== "object" || value === null) return false;
+  const maxItems = "maxItems" in value ? value.maxItems : defaultMaxItems;
+  return (
     "question" in value &&
     typeof value.question === "string" &&
     value.question.trim().length > 0 &&
+    typeof maxItems === "number" &&
+    Number.isInteger(maxItems) &&
+    maxItems >= 1 &&
+    maxItems <= maxAllowedItems &&
     "files" in value &&
     Array.isArray(value.files) &&
     value.files.length >= 1 &&
-    value.files.length <= 20 &&
-    value.files.every(
-      (path: unknown) => typeof path === "string" && path.trim().length > 0,
-    )
+    value.files.length <= maxItems &&
+    value.files.every(isFileSelector)
   );
 }
 
@@ -75,7 +91,7 @@ async function authorizeCaller(
     !isEligible(call.agent, request.model, workerModel)
   ) {
     throw new Error(
-      "batch_read is only available to custom agents above the lowest model tier",
+      "batch_read is only available to build, plan, and custom agents not using the worker model",
     );
   }
 }
@@ -83,26 +99,106 @@ async function authorizeCaller(
 async function readSources(
   ctx: Plugin.Context,
   call: ToolContext,
-  files: string[],
+  files: FileSelector[],
+  maxItems: number,
 ): Promise<SourceExcerpt[]> {
-  const read = (await ctx.tool.list()).find((tool) => tool.id === "read");
+  const tools = await ctx.tool.list();
+  const read = tools.find((tool) => tool.id === "read");
   if (!read) throw new Error("batch_read requires the native read tool");
-
+  const executeRead = read.execute;
+  const root = ctx.location.directory;
+  const seen = new Set<string>();
   const sources: SourceExcerpt[] = [];
-  for (const path of new Set(files)) {
-    // Use the caller's tool context so native path and permission checks still apply.
-    const { content, output } = await read.execute({ path }, call);
-    const result: unknown = output;
-    if (
-      typeof result !== "object" ||
-      result === null ||
-      !("type" in result) ||
-      result.type !== "file" ||
-      typeof content !== "string"
-    ) {
-      throw new Error(`batch_read requires a text file: ${path}`);
+
+  async function discover(path?: string): Promise<string[]> {
+    const glob = tools.find((tool) => tool.id === "glob");
+    if (!glob) {
+      throw new Error("batch_read requires glob for directories and regexes");
     }
-    sources.push({ path, excerpt: content });
+    call.signal.throwIfAborted();
+    const { output, metadata } = await glob.execute(
+      {
+        // A positive glob overrides ripgrep's ignore rules.
+        pattern: "!**/.git/**",
+        path: path === undefined ? undefined : relative(root, resolve(root, path)) || ".",
+        limit: path === undefined ? maxRegexCandidates : maxItems,
+      },
+      call,
+    );
+    if (metadata?.truncated) {
+      throw new Error(
+        path === undefined
+          ? `batch_read regex discovery exceeded ${maxRegexCandidates} candidate files; use explicit paths or directories`
+          : `batch_read directory exceeds maxItems (${maxItems}): ${path}`,
+      );
+    }
+    if (!Array.isArray(output)) {
+      throw new Error("batch_read received invalid glob results");
+    }
+    return output.map((entry: unknown) => {
+      if (
+        typeof entry !== "object" || entry === null ||
+        !("path" in entry) || typeof entry.path !== "string"
+      ) {
+        throw new Error("batch_read received an invalid glob path");
+      }
+      return entry.path;
+    });
+  }
+
+  async function collect(path: string, expandDirectory = false): Promise<void> {
+    call.signal.throwIfAborted();
+    const key = resolve(root, path);
+    if (seen.has(key)) return;
+    if (!expandDirectory && sources.length >= maxItems) {
+      throw new Error(`batch_read resolved more than maxItems (${maxItems}) files`);
+    }
+    // Use the caller's tool context so native path and permission checks still apply.
+    const { content, output } = await executeRead({ path }, call);
+    const result: unknown = output;
+    if (typeof result === "object" && result !== null && "type" in result) {
+      if (result.type === "list-page" && expandDirectory) {
+        const matches = await discover(path);
+        if (!matches.length) {
+          throw new Error(`batch_read found no files in directory: ${path}`);
+        }
+        for (const match of matches) await collect(match);
+        seen.add(key);
+        return;
+      }
+      if (
+        (result.type === "file" || result.type === "text-page") &&
+        typeof content === "string"
+      ) {
+        if (sources.length >= maxItems) {
+          throw new Error(`batch_read resolved more than maxItems (${maxItems}) files`);
+        }
+        seen.add(key);
+        sources.push({ path, excerpt: content });
+        return;
+      }
+    }
+    throw new Error(`batch_read requires a text file: ${path}`);
+  }
+
+  let candidates: string[] | undefined;
+  for (const selector of files) {
+    if (typeof selector === "string") {
+      await collect(selector, true);
+      continue;
+    }
+    let regex: RegExp;
+    try {
+      regex = new RegExp(selector.regex);
+    } catch {
+      throw new Error(`batch_read received an invalid regex: ${selector.regex}`);
+    }
+    candidates ??= await discover();
+    const matches = candidates.filter((path) => regex.test(path));
+    if (!matches.length) {
+      throw new Error(`batch_read regex matched no files: ${selector.regex}`);
+    }
+    for (const match of matches) await collect(match);
   }
   return sources;
 }
@@ -179,6 +275,46 @@ async function askWorker(
   }
 }
 
+async function gitStatus(
+  ctx: Plugin.Context,
+  call: ToolContext,
+  sources: SourceExcerpt[],
+): Promise<string> {
+  const shell = (await ctx.tool.list()).find((tool) => tool.id === "shell");
+  if (!shell) return "Unavailable: native shell tool not found.";
+  const root = ctx.location.directory;
+  const pathspecs = sources.map(({ path }) => {
+    const pathspec = `:(literal)${relative(root, resolve(root, path))}`;
+    return `'${pathspec.replaceAll("'", "'\\''")}'`;
+  });
+  try {
+    // Ask Git for exact paths only, without rename pairs or collapsed untracked directories.
+    const { output } = await shell.execute({
+      command: `git status --porcelain=v1 --no-renames --untracked-files=all -- ${pathspecs.join(" ")}`,
+      workdir: root,
+    }, call);
+    const result: unknown = output;
+    if (
+      typeof result === "object" && result !== null &&
+      "exit" in result && result.exit === 0 &&
+      "output" in result && typeof result.output === "string"
+    ) {
+      const output = result.output.trimEnd();
+      // Native shell uses a placeholder for an empty stdout/stderr capture.
+      const status = output && output !== "(no output)"
+        ? output
+        : "No changes in queried files.";
+      return "truncated" in result && result.truncated === true
+        ? `${status}\n[Git status truncated]`
+        : status;
+    }
+    return "Unavailable: git status did not complete successfully.";
+  } catch {
+    call.signal.throwIfAborted();
+    return "Unavailable: git status could not be run (shell permission or execution error).";
+  }
+}
+
 async function executeBatchRead(
   ctx: Plugin.Context,
   workerModel: ModelRef,
@@ -187,14 +323,15 @@ async function executeBatchRead(
 ): Promise<{ content: string }> {
   if (!isBatchReadInput(input)) {
     throw new Error(
-      "batch_read requires 1–20 non-blank file paths and a non-blank question",
+      `batch_read requires a non-blank question and 1–maxItems file selectors; maxItems must be an integer from 1 to ${maxAllowedItems} (default ${defaultMaxItems})`,
     );
   }
-  const { files, question } = input;
+  const { files, question, maxItems = defaultMaxItems } = input;
   await authorizeCaller(ctx, call, workerModel);
-  const sources = await readSources(ctx, call, files);
+  const sources = await readSources(ctx, call, files, maxItems);
   const content = await askWorker(ctx, call, workerModel, question, sources);
-  return { content };
+  const status = await gitStatus(ctx, call, sources);
+  return { content: `${content}\n\nGit status (queried files only):\n${status}` };
 }
 
 const plugin: Plugin.Plugin = {
@@ -216,18 +353,35 @@ const plugin: Plugin.Plugin = {
       editor.add({
         name: toolName,
         description:
-          "Ask a read-only worker a focused question about a list of text files. Prefer this over many reads for information gathering. Returns its answer, not the raw files. Uses the same path permissions and first-page limits as read.",
+          "Use batch_read as the first tool for reading file contents when scouting a repository, summarizing its architecture, or answering a question that requires synthesizing multiple text files. Use glob or git ls-files first if you need to discover paths; use individual reads for exact excerpts, verification, or if batch_read is unavailable or fails. Ask a focused question and supply literal file paths, directories (searched recursively), or regex objects matching workspace-relative file paths. maxItems caps both selectors and resolved files (default 20, maximum 100). Discovery and reads use native permissions and first-page read limits. Returns the worker's answer, not raw files, with file and line citations when available, plus live Git status for the queried files when shell permissions allow it.",
         options: { codemode: false, permission: "read" },
         input: {
           type: "object",
           properties: {
             files: {
               type: "array",
-              items: { type: "string", minLength: 1 },
+              items: {
+                anyOf: [
+                  { type: "string", minLength: 1 },
+                  {
+                    type: "object",
+                    description: "JavaScript regex against workspace-relative paths, e.g. \\.ts$",
+                    properties: { regex: { type: "string", minLength: 1 } },
+                    required: ["regex"],
+                    additionalProperties: false,
+                  },
+                ],
+              },
               minItems: 1,
-              maxItems: 20,
+              maxItems: maxAllowedItems,
             },
             question: { type: "string", minLength: 1 },
+            maxItems: {
+              type: "integer",
+              minimum: 1,
+              maximum: maxAllowedItems,
+              default: defaultMaxItems,
+            },
           },
           required: ["files", "question"],
           additionalProperties: false,
