@@ -97,8 +97,8 @@ _sharedModels: [
     {
         "id": "bedrock/global.xai.grok-4.7",
         "limit": {
-            "context": 500000,
-            "output": 500000
+            "context": 524288,
+            "output": 524288
         },
         "name": "Global xAI Grok 4.7",
         "provider": "litellm"
@@ -271,6 +271,29 @@ _sharedModels: [
             "output": 64000
         },
         "name": "GLOBAL Anthropic Claude Opus 4.5",
+        "provider": "litellm"
+    },
+    {
+        "id": "bedrock/global.amazon.ergo-1.0",
+        "limit": {
+            "context": 1048576,
+            "output": 131072
+        },
+        "name": "Global Amazon Ergo 1.0",
+        "provider": "litellm"
+    },
+    {
+        "id": "bedrock/global.zai.glm-5.4",
+        "limit": {
+            "context": 1000000,
+            "output": 131072
+        },
+        "name": "Global Z.AI GLM 5.4",
+        "provider": "litellm"
+    },
+    {
+        "id": "bedrock/global.openai.gpt-6.3-astra",
+        "name": "Global OpenAI GPT-6.3 Astra",
         "provider": "litellm"
     }
 ]

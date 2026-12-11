@@ -7206,8 +7206,8 @@
                 "bedrock/global.xai.grok-4.7": {
                     "name": "Global xAI Grok 4.7",
                     "limit": {
-                        "context": 500000,
-                        "output": 500000
+                        "context": 524288,
+                        "output": 524288
                     }
                 },
                 "bedrock/global.openai.gpt-6-astra": {
@@ -7343,6 +7343,23 @@
                         "context": 200000,
                         "output": 64000
                     }
+                },
+                "bedrock/global.amazon.ergo-1.0": {
+                    "name": "Global Amazon Ergo 1.0",
+                    "limit": {
+                        "context": 1048576,
+                        "output": 131072
+                    }
+                },
+                "bedrock/global.zai.glm-5.4": {
+                    "name": "Global Z.AI GLM 5.4",
+                    "limit": {
+                        "context": 1000000,
+                        "output": 131072
+                    }
+                },
+                "bedrock/global.openai.gpt-6.3-astra": {
+                    "name": "Global OpenAI GPT-6.3 Astra"
                 }
             }
         }
